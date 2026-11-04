@@ -146,9 +146,15 @@
 
   <section class="panel">
     <h2>管理员密码</h2>
-    <p class="desc">进入本后台需要的密码。建议与访问密码不同，避免他人拿到访问密码后能改配置。</p>
+    <p class="desc">
+      进入本后台需要的密码。修改前需要先验证当前管理员密码，防止他人趁你离开电脑时把管理员口令改掉。
+    </p>
     <div class="field">
-      <label>新密码（至少 6 位）</label>
+      <label>当前管理员密码（必填）</label>
+      <input id="pwAdminCurrent" type="password" autocomplete="off" placeholder="先输入当前的管理员密码" />
+    </div>
+    <div class="field">
+      <label>新管理员密码（至少 6 位）</label>
       <div class="row">
         <input id="pwAdmin" type="password" autocomplete="off" placeholder="输入新的管理员密码" />
         <button class="btn-go" data-kind="admin">保存</button>
@@ -307,14 +313,31 @@ document.querySelectorAll('button[data-kind]').forEach((btn) => {
       return;
     }
 
+    // 改管理员密码必须先验证当前密码，前端只做一次友好提示，真正校验在服务端。
+    const payload = { kind, password };
+    if (kind === 'admin') {
+      const current = $('pwAdminCurrent').value.trim();
+      if (!current) {
+        showPwMsg('error', '请先输入当前管理员密码');
+        $('pwAdminCurrent').focus();
+        return;
+      }
+      payload.currentPassword = current;
+    }
+
     btn.disabled = true;
     try {
       await api('/api/admin/password', {
         method: 'POST',
-        body: JSON.stringify({ kind, password }),
+        body: JSON.stringify(payload),
       });
       input.value = '';
-      showPwMsg('ok', kind === 'admin' ? '管理员密码已更新' : '访问密码已更新');
+      if (kind === 'admin') {
+        $('pwAdminCurrent').value = '';
+        showPwMsg('ok', '管理员密码已更新，下次登录请使用新密码');
+      } else {
+        showPwMsg('ok', '访问密码已更新');
+      }
       loadLogs();
     } catch (e) {
       showPwMsg('error', e.message);

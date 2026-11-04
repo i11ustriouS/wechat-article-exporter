@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>管理后台 · 公众号图文导出</title>
+<style>
+  :root {
+    --ink: #1d2129;
+    --ink-2: #4e5969;
+    --ink-3: #86909c;
+    --line: #e5e6eb;
+    --bg: #f7f8fa;
+    --brand: #07c160;
+    --brand-dark: #06ad56;
+    --danger: #f53f3f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell { max-width: 1040px; margin: 0 auto; padding: 26px 20px 60px; }
+
+  header.bar {
+    display: flex; align-items: center; gap: 12px;
+    margin-bottom: 20px; flex-wrap: wrap;
+  }
+  header.bar h1 { margin: 0; font-size: 20px; font-weight: 700; flex: 1; min-width: 160px; }
+  header.bar a, header.bar button {
+    height: 34px; padding: 0 14px; font-size: 13px; font-weight: 500;
+    border: 0; border-radius: 7px; cursor: pointer; text-decoration: none;
+    display: inline-flex; align-items: center;
+  }
+  .btn-plain { background: #fff; color: var(--ink-2); border: 1px solid var(--line); }
+  .btn-plain:hover { background: #f2f3f5; }
+  .btn-danger { background: #fff1f0; color: var(--danger); border: 1px solid #ffccc7; }
+  .btn-danger:hover { background: #ffe7e6; }
+  .btn-go { background: var(--brand); color: #fff; }
+  .btn-go:hover { background: var(--brand-dark); }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 22px; }
+  .stat {
+    background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px;
+  }
+  .stat .label { color: var(--ink-3); font-size: 12.5px; margin-bottom: 6px; }
+  .stat .value { font-size: 24px; font-weight: 700; line-height: 1.2; }
+  .stat .value.small { font-size: 15px; font-weight: 600; }
+
+  .panel { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+  .panel h2 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+  .panel .desc { margin: 0 0 16px; color: var(--ink-3); font-size: 12.5px; }
+
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 12.5px; color: var(--ink-3); margin-bottom: 6px; }
+  .field input {
+    width: 100%; height: 40px; padding: 0 12px; font-size: 14px;
+    border: 1px solid var(--line); border-radius: 8px; outline: none;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .field input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(7,193,96,.12); }
+  .field .row { display: flex; gap: 10px; }
+  .field .row input { flex: 1; min-width: 0; }
+  .field .row button { height: 40px; padding: 0 18px; white-space: nowrap; }
+
+  .msg { margin-top: 12px; font-size: 13px; display: none; padding: 10px 12px; border-radius: 8px; }
+  .msg.show { display: block; }
+  .msg.error { background: #fff1f0; color: var(--danger); }
+  .msg.ok { background: #f0fbef; color: var(--brand-dark); }
+
+  .toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+  .toolbar select {
+    height: 34px; padding: 0 10px; font-size: 13px; color: var(--ink-2);
+    border: 1px solid var(--line); border-radius: 7px; background: #fff; outline: none;
+  }
+  .toolbar .grow { flex: 1; }
+  .toolbar .count { color: var(--ink-3); font-size: 12.5px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead th {
+    text-align: left; padding: 10px 12px; color: var(--ink-3); font-weight: 500;
+    border-bottom: 1px solid var(--line); font-size: 12.5px; white-space: nowrap;
+  }
+  tbody td { padding: 11px 12px; border-bottom: 1px solid #f2f3f5; vertical-align: top; }
+  tbody tr:hover { background: #fafbfc; }
+  td.time { white-space: nowrap; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  td.action .tag {
+    display: inline-block; padding: 1px 9px; border-radius: 20px; font-size: 12px; white-space: nowrap;
+    background: #f2f3f5; color: var(--ink-2);
+  }
+  td.action .tag.parse { background: #e8f7ef; color: #07883f; }
+  td.action .tag.export { background: #e9f2ff; color: #1668dc; }
+  td.action .tag.copy { background: #fdf0e6; color: #c25f00; }
+  td.action .tag.cover { background: #f3eaff; color: #7b3fbf; }
+  td.title { max-width: 340px; }
+  td.title .t { display: block; font-weight: 500; color: var(--ink); word-break: break-word; }
+  td.title .u { display: block; margin-top: 3px; color: var(--ink-3); font-size: 11.5px; word-break: break-all; }
+  td.ip { white-space: nowrap; color: var(--ink-3); font-size: 12px; }
+  .empty { padding: 40px 0; text-align: center; color: var(--ink-3); font-size: 13px; }
+
+  .pager { display: flex; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 14px; }
+  .pager button { height: 32px; padding: 0 14px; font-size: 13px; background: #fff; border: 1px solid var(--line); border-radius: 7px; cursor: pointer; }
+  .pager button:disabled { opacity: .45; cursor: not-allowed; }
+  .pager span { color: var(--ink-3); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="bar">
+    <h1>管理后台</h1>
+    <a href="/" class="btn-plain">返回工具</a>
+    <button id="btnLogout" class="btn-danger">退出登录</button>
+  </header>
+
+  <div class="cards">
+    <div class="stat">
+      <div class="label">今日解析</div>
+      <div class="value" id="statToday">—</div>
+    </div>
+    <div class="stat">
+      <div class="label">累计记录</div>
+      <div class="value" id="statTotal">—</div>
+    </div>
+    <div class="stat">
+      <div class="label">后台账号</div>
+      <div class="value small" id="statAdmin">—</div>
+    </div>
+  </div>
+
+  <section class="panel">
+    <h2>访问密码</h2>
+    <p class="desc">他人打开工具时需要输入这个密码；修改后立即生效，已登录的会话不受影响。</p>
+    <div class="field">
+      <label>新密码（至少 6 位）</label>
+      <div class="row">
+        <input id="pwAccess" type="password" autocomplete="off" placeholder="输入新的访问密码" />
+        <button class="btn-go" data-kind="access">保存</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>管理员密码</h2>
+    <p class="desc">进入本后台需要的密码。建议与访问密码不同，避免他人拿到访问密码后能改配置。</p>
+    <div class="field">
+      <label>新密码（至少 6 位）</label>
+      <div class="row">
+        <input id="pwAdmin" type="password" autocomplete="off" placeholder="输入新的管理员密码" />
+        <button class="btn-go" data-kind="admin">保存</button>
+      </div>
+    </div>
+    <div id="pwMsg" class="msg"></div>
+  </section>
+
+  <section class="panel">
+    <h2>解析记录</h2>
+    <p class="desc">记录每次解析、导出、复制正文和下载封面。</p>
+
+    <div class="toolbar">
+      <select id="filterAction">
+        <option value="">全部操作</option>
+      </select>
+      <span class="grow"></span>
+      <span class="count" id="logCount"></span>
+      <button id="btnClear" class="btn-danger">清空记录</button>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th style="width:150px;">时间</th>
+          <th style="width:110px;">操作</th>
+          <th>文章</th>
+          <th style="width:130px;">来源 IP</th>
+        </tr>
+      </thead>
+      <tbody id="logBody">
+        <tr><td colspan="4" class="empty">加载中…</td></tr>
+      </tbody>
+    </table>
+
+    <div class="pager">
+      <span id="pageInfo"></span>
+      <button id="btnPrev">上一页</button>
+      <button id="btnNext">下一页</button>
+    </div>
+  </section>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const PAGE_SIZE = 50;
+let offset = 0;
+let total = 0;
+
+const ACTION_CLASS = {
+  '解析': 'parse',
+  '导出': 'export',
+  '复制正文': 'copy',
+  '下载封面': 'cover',
+};
+
+async function api(path, options) {
+  const res = await fetch(path, {
+    credentials: 'same-origin',
+    ...options,
+    headers: { 'content-type': 'application/json', ...(options?.headers || {}) },
+  });
+  if (res.status === 401) {
+    location.href = '/login';
+    throw new Error('需要重新登录');
+  }
+  const data = await res.json();
+  if (!res.ok || data.ok === false) throw new Error(data.error || '请求失败');
+  return data;
+}
+
+function fmtTime(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+async function loadOverview() {
+  try {
+    const data = await api('/api/admin/overview');
+    $('statToday').textContent = data.stats.today;
+    $('statTotal').textContent = data.stats.total;
+    $('statAdmin').textContent = '已设置';
+  } catch (e) {
+    console.warn(e.message);
+  }
+}
+
+async function loadLogs() {
+  const action = $('filterAction').value;
+  const qs = new URLSearchParams({ limit: PAGE_SIZE, offset: String(offset) });
+  if (action) qs.set('action', action);
+
+  const data = await api('/api/admin/logs?' + qs.toString());
+  total = data.total;
+
+  const select = $('filterAction');
+  const current = select.value;
+  const known = [...select.options].map((o) => o.value);
+  for (const a of data.actions || []) {
+    if (!known.includes(a)) {
+      const opt = document.createElement('option');
+      opt.value = a;
+      opt.textContent = a;
+      select.appendChild(opt);
+    }
+  }
+  select.value = current;
+
+  const body = $('logBody');
+  if (!data.items.length) {
+    body.innerHTML = '<tr><td colspan="4" class="empty">暂时没有记录</td></tr>';
+  } else {
+    body.innerHTML = data.items.map((item) => {
+      const cls = ACTION_CLASS[item.action] || '';
+      const title = escapeHtml(item.title || '（无标题）');
+      const url = escapeHtml(item.url || '');
+      const detail = item.detail ? ` · ${escapeHtml(item.detail)}` : '';
+      return `<tr>
+        <td class="time">${fmtTime(item.time)}</td>
+        <td class="action"><span class="tag ${cls}">${escapeHtml(item.action)}</span></td>
+        <td class="title"><span class="t">${title}</span><span class="u">${url}${detail}</span></td>
+        <td class="ip">${escapeHtml(item.ip || '—')}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  $('logCount').textContent = `共 ${total} 条`;
+  const page = Math.floor(offset / PAGE_SIZE) + 1;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  $('pageInfo').textContent = `第 ${page} / ${pages} 页`;
+  $('btnPrev').disabled = offset <= 0;
+  $('btnNext').disabled = offset + PAGE_SIZE >= total;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function showPwMsg(kind, text) {
+  const el = $('pwMsg');
+  el.className = 'msg show ' + kind;
+  el.textContent = text;
+}
+
+document.querySelectorAll('button[data-kind]').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const kind = btn.dataset.kind;
+    const input = kind === 'admin' ? $('pwAdmin') : $('pwAccess');
+    const password = input.value.trim();
+
+    if (password.length < 6) {
+      showPwMsg('error', '密码至少 6 位');
+      input.focus();
+      return;
+    }
+
+    btn.disabled = true;
+    try {
+      await api('/api/admin/password', {
+        method: 'POST',
+        body: JSON.stringify({ kind, password }),
+      });
+      input.value = '';
+      showPwMsg('ok', kind === 'admin' ? '管理员密码已更新' : '访问密码已更新');
+      loadLogs();
+    } catch (e) {
+      showPwMsg('error', e.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+});
+
+$('btnClear').addEventListener('click', async () => {
+  if (!confirm('确定清空全部解析记录？此操作不可撤销。')) return;
+  try {
+    await api('/api/admin/clear-logs', { method: 'POST', body: '{}' });
+    offset = 0;
+    await loadLogs();
+    await loadOverview();
+  } catch (e) {
+    alert(e.message);
+  }
+});
+
+$('filterAction').addEventListener('change', () => {
+  offset = 0;
+  loadLogs().catch((e) => alert(e.message));
+});
+
+$('btnPrev').addEventListener('click', () => {
+  offset = Math.max(0, offset - PAGE_SIZE);
+  loadLogs().catch((e) => alert(e.message));
+});
+
+$('btnNext').addEventListener('click', () => {
+  if (offset + PAGE_SIZE < total) {
+    offset += PAGE_SIZE;
+    loadLogs().catch((e) => alert(e.message));
+  }
+});
+
+$('btnLogout').addEventListener('click', async () => {
+  try {
+    await api('/api/logout', { method: 'POST', body: '{}' });
+  } catch {}
+  location.href = '/login';
+});
+
+loadOverview();
+loadLogs().catch((e) => {
+  $('logBody').innerHTML = `<tr><td colspan="4" class="empty">${escapeHtml(e.message)}</td></tr>`;
+});
+</script>
+</body>
+</html>

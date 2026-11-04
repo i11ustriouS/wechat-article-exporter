@@ -15,9 +15,44 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // 云平台的持久卷通常挂载在其他路径；用 DATA_DIR 环境变量指过去，
 // 否则每次重新部署都会丢失密码和记录。
-const DATA_DIR = process.env.DATA_DIR
+const CONFIGURED_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
   : path.join(HERE, 'data');
+
+/**
+ * 挑一个真正可写的数据目录。
+ *
+ * 云平台的容器里，配置的路径未必存在或可写（比如挂了磁盘但没挂载成功，
+ * 或者路径落在只读层）。这种情况下直接 mkdir 抛错会让进程以退出码 1
+ * 启动失败——整个服务起不来。降级到系统临时目录，至少能跑起来，
+ * 只是重启后数据不保留。
+ */
+function resolveDataDir() {
+  const candidates = [CONFIGURED_DIR];
+  if (process.env.TMPDIR) candidates.push(path.join(process.env.TMPDIR, 'wechat-exporter'));
+  candidates.push(path.join(HERE, '.data-fallback'));
+  if (process.platform !== 'win32') candidates.push('/tmp/wechat-exporter');
+
+  for (const dir of candidates) {
+    try {
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      // 真正写一次才能确认有权限（只 mkdir 通过不代表能写文件）
+      const probe = path.join(dir, '.write-probe');
+      fs.writeFileSync(probe, 'ok', 'utf8');
+      fs.unlinkSync(probe);
+      if (dir !== CONFIGURED_DIR) {
+        console.warn(`[warn] 数据目录不可写：${CONFIGURED_DIR}`);
+        console.warn(`[warn] 已降级到 ${dir}（重启后数据不保留）`);
+      }
+      return dir;
+    } catch {
+      // 换下一个候选
+    }
+  }
+  throw new Error(`没有任何可写的数据目录（尝试过：${candidates.join(', ')}）`);
+}
+
+const DATA_DIR = resolveDataDir();
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 
 const ACCESS_COOKIE = 'wx_tool_session';
@@ -34,9 +69,15 @@ const BLOCK_MS = 10 * 60 * 1000;
 export const COOKIES = { ACCESS_COOKIE, ADMIN_COOKIE, ACCESS_TTL, ADMIN_TTL };
 
 function writeStateFile(next) {
-  const tmp = `${STATE_FILE}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(next, null, 2), 'utf8');
-  fs.renameSync(tmp, STATE_FILE);
+  // 落盘失败不应该让服务崩掉：状态已经更新在内存里，功能照常可用，
+  // 只是这次改动没持久化。
+  try {
+    const tmp = `${STATE_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2), 'utf8');
+    fs.renameSync(tmp, STATE_FILE);
+  } catch (error) {
+    console.warn(`[warn] 写入状态文件失败（改动仅在内存中生效）：${error.message}`);
+  }
 }
 
 function ensureState() {

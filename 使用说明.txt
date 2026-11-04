@@ -70,3 +70,4 @@ zip.mjs     自己实现的 ZIP 打包（支持中文文件名，不依赖第三
 
 联系方式：wgr12333@outlook.com
 GitHub：https://github.com/i11ustriouS
+部署服务：由 Render（https://render.com）提供

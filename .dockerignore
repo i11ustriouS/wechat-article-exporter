@@ -1,0 +1,10 @@
+# 只构建需要的文件，避免把 data/ 带进镜像
+node_modules
+data
+_profile-backup
+*.zip
+*.md
+_*.mjs
+_*.txt
+启动.bat
+.prettierrc

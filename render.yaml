@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: wechat-article-exporter
+    runtime: node
+    plan: free
+    buildCommand: echo "no build step: zero dependencies"
+    startCommand: node server.mjs
+    healthCheckPath: /api/health
+    envVars:
+      # 公网 HTTPS：让会话 cookie 带上 Secure 标志
+      - key: PUBLIC_HTTPS
+        value: "1"
+      # 密码固定写在环境变量里，容器重启后不会变成新的随机串。
+      # 部署后在 Render 面板改成你自己的强密码，然后点 Save 重新部署。
+      - key: ACCESS_PASSWORD
+        generateValue: true
+      - key: ADMIN_PASSWORD
+        generateValue: true
+      # 会话签名密钥固定下来，重启后已登录用户不会被踢下线
+      - key: SESSION_SECRET
+        generateValue: true
+      # 挂载持久卷后数据（包括日志）才能跨重启保留
+      - key: DATA_DIR
+        value: /var/data
+    disk:
+      name: exporter-data
+      mountPath: /var/data
+      sizeGB: 1

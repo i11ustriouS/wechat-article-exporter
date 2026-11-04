@@ -1,0 +1,20 @@
+# 依赖
+node_modules/
+_tmpdata/
+
+# 运行时数据（含密码哈希与会话密钥，绝对不能提交）
+data/
+state.json
+*.broken-*
+
+# 导出与临时产物
+*.zip
+_*.txt
+_*.mjs
+_*.cjs
+_profile-backup/
+
+# 系统
+.DS_Store
+Thumbs.db
+*.log

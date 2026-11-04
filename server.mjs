@@ -360,6 +360,26 @@ const server = http.createServer(async (req, res) => {
         const body = await readJsonBody(req);
         const kind = body.kind === 'admin' ? 'admin' : 'access';
         const password = String(body.password || '');
+        const currentPassword = String(body.currentPassword || '');
+
+        // 改管理员密码属于高危操作：必须再次输入当前管理员密码确认，
+        // 防止有人趁管理员离开电脑时直接改掉管理员口令、把真管理员踢出去。
+        if (kind === 'admin' && !store.checkAdmin(currentPassword)) {
+          store.addLog({
+            action: '改密码被拒',
+            url: '',
+            title: '管理员密码',
+            ip,
+            ok: false,
+            detail: currentPassword ? '当前管理员密码错误' : '未提供当前密码',
+          });
+          sendJson(res, 401, {
+            ok: false,
+            error: currentPassword ? '当前管理员密码不正确' : '修改管理员密码需要先输入当前管理员密码',
+          });
+          return;
+        }
+
         if (password.length < 6) {
           sendJson(res, 400, { ok: false, error: '密码至少 6 位' });
           return;
@@ -368,6 +388,11 @@ const server = http.createServer(async (req, res) => {
           sendJson(res, 400, { ok: false, error: '密码过长' });
           return;
         }
+        if (password === currentPassword) {
+          sendJson(res, 400, { ok: false, error: '新密码不能与当前密码相同' });
+          return;
+        }
+
         store.updatePassword(kind, password);
         store.addLog({
           action: '改密码',

@@ -1,0 +1,15 @@
+{
+  "name": "wechat-article-exporter",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "公众号图文导出工具：导出正文、配图与封面，支持密码访问与管理后台",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "license": "MIT"
+}

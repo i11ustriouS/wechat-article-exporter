@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>公众号图文导出</title>
+<style>
+  :root {
+    --ink: #1d2129;
+    --ink-2: #4e5969;
+    --ink-3: #86909c;
+    --line: #e5e6eb;
+    --bg: #f7f8fa;
+    --brand: #07c160;
+    --brand-dark: #06ad56;
+    --card: #fff;
+    --danger: #f53f3f;
+    --busy: #1668dc;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell { max-width: 940px; margin: 0 auto; padding: 28px 20px 64px; }
+
+  header.hero { text-align: center; margin-bottom: 22px; }
+  header.hero h1 { margin: 0 0 6px; font-size: 26px; font-weight: 700; letter-spacing: .4px; }
+  header.hero p { margin: 0; color: var(--ink-3); font-size: 13px; }
+  .top-links { margin-top: 10px; font-size: 12.5px; }
+  .top-links a { color: #576b95; text-decoration: none; margin: 0 8px; }
+  .top-links a:hover { text-decoration: underline; }
+
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 18px;
+  }
+
+  .link-row { display: flex; gap: 10px; }
+  input[type="url"], input[type="text"] {
+    flex: 1; min-width: 0; height: 44px; padding: 0 14px;
+    font-size: 14px; color: var(--ink); background: #fff;
+    border: 1px solid var(--line); border-radius: 8px; outline: none;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(7,193,96,.12); }
+  input::placeholder { color: #b4b9c2; }
+
+  button {
+    height: 44px; padding: 0 22px;
+    font-size: 14px; font-weight: 600;
+    border: 0; border-radius: 8px; cursor: pointer;
+    transition: background .15s, opacity .15s, transform .05s;
+    white-space: nowrap;
+  }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button:disabled { opacity: .55; cursor: not-allowed; }
+  .btn-primary { background: var(--brand); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--brand-dark); }
+  .btn-ghost { background: #f2f3f5; color: var(--ink-2); }
+  .btn-ghost:hover:not(:disabled) { background: #e8eaed; }
+
+  .hint { margin: 10px 2px 0; color: var(--ink-3); font-size: 12.5px; }
+  .hint code { background: #f2f3f5; padding: 1px 5px; border-radius: 4px; font-size: 12px; color: var(--ink-2); }
+
+  .status {
+    margin-top: 14px; display: none; align-items: center; gap: 10px;
+    padding: 11px 14px; border-radius: 8px; font-size: 13px;
+  }
+  .status.show { display: flex; }
+  .status.error { background: #fff1f0; color: var(--danger); }
+  .status.busy { background: #f2f8ff; color: var(--busy); }
+  .status.ok { background: #f0fbef; color: var(--brand-dark); }
+  .spinner {
+    width: 15px; height: 15px; flex: none;
+    border: 2px solid currentColor; border-right-color: transparent;
+    border-radius: 50%; animation: spin .7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .result { margin-top: 22px; display: none; }
+  .result.show { display: block; }
+
+  .article-head { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 16px; }
+  .cover {
+    width: 132px; height: 74px; flex: none; border-radius: 8px; overflow: hidden;
+    background: #f2f3f5; border: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: center;
+    color: var(--ink-3); font-size: 11px;
+  }
+  .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cover.clickable {
+    cursor: pointer;
+    border-color: var(--brand);
+    transition: box-shadow .15s, transform .05s;
+  }
+  .cover.clickable:hover { box-shadow: 0 0 0 3px rgba(7,193,96,.15); }
+  .cover.clickable:active { transform: translateY(1px); }
+  .article-meta { min-width: 0; flex: 1; }
+  .article-meta h2 { margin: 0 0 6px; font-size: 17px; line-height: 1.45; font-weight: 600; word-break: break-word; }
+  .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .badge {
+    font-size: 12px; color: var(--ink-2); background: #f2f3f5;
+    border-radius: 20px; padding: 2px 10px; max-width: 100%;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  .actions { display: flex; gap: 10px; align-items: center; margin: 16px 0 14px; flex-wrap: wrap; }
+  .actions .grow { flex: 1; }
+
+  .preview {
+    background: #fff; border: 1px solid var(--line); border-radius: 10px;
+    padding: 22px 26px; max-height: 56vh; overflow: auto;
+    font-size: 15px; line-height: 1.78; color: #3f3f3f;
+  }
+  .preview img { max-width: 100%; height: auto; display: block; margin: 18px auto; border-radius: 4px; }
+  .preview p { margin: 0 0 1.1em; }
+  .preview blockquote { margin: 1.1em 0; padding: 10px 14px; background: #f7f7f7; border-left: 3px solid #dcdcdc; }
+  .preview a { color: #576b95; }
+  .preview ul, .preview ol { padding-left: 1.4em; }
+
+  .disclaimer-card {
+    margin-top: 22px;
+    background: #fffdf7;
+    border: 1px solid #ffe4b5;
+    border-radius: 12px;
+    padding: 18px 22px;
+    color: #6b5b3e;
+    font-size: 13px;
+    line-height: 1.8;
+  }
+  .disclaimer-card h3 {
+    margin: 0 0 10px;
+    font-size: 14px;
+    font-weight: 700;
+    color: #b26a00;
+  }
+  .disclaimer-card ul { margin: 0 0 12px; padding-left: 1.2em; }
+  .disclaimer-card li { margin: 0 0 6px; }
+  .disclaimer-card li b { color: #8c4a00; font-weight: 600; }
+  .disclaimer-card .contact {
+    margin: 0;
+    padding-top: 10px;
+    border-top: 1px dashed #f0dcb8;
+    color: #9a8b6f;
+  }
+  .disclaimer-card .contact a { color: #576b95; text-decoration: none; }
+  .disclaimer-card .contact a:hover { text-decoration: underline; }
+  .disclaimer-card .sep { margin: 0 8px; color: #cbbba0; }
+
+  footer.tips { margin-top: 22px; color: var(--ink-3); font-size: 12.5px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="hero">
+    <h1>公众号图文导出</h1>
+    <p>粘贴一篇公众号文章链接，一键导出正文、全部配图与封面图</p>
+    <div class="top-links">
+      <a id="btnAdmin" href="/admin" style="display:none;">管理后台</a>
+      <a id="btnLogout" href="#">退出登录</a>
+    </div>
+  </header>
+
+  <div class="panel">
+    <div class="link-row">
+      <input id="url" type="url" spellcheck="false" autocomplete="off" placeholder="https://mp.weixin.qq.com/s/……" />
+      <button id="btnParse" class="btn-primary">解析</button>
+    </div>
+    <p class="hint">
+      支持 <code>mp.weixin.qq.com/s/xxx</code> 短链和带 <code>__biz</code> 的长链接；也可以直接粘贴整段分享文字。
+    </p>
+    <div id="status" class="status">
+      <span id="spinner" class="spinner" style="display:none"></span>
+      <span id="statusText"></span>
+    </div>
+  </div>
+
+  <section id="result" class="result">
+    <div class="panel">
+      <div class="article-head">
+        <div class="cover" id="coverBox">无封面</div>
+        <div class="article-meta">
+          <h2 id="title">—</h2>
+          <div class="badges" id="badges"></div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button id="btnExport" class="btn-primary">导出并下载 ZIP</button>
+        <button id="btnCopy" class="btn-ghost">复制正文（WYSIWYG）</button>
+        <button id="btnCover" class="btn-ghost">下载封面图</button>
+        <span class="grow"></span>
+        <span class="badge" id="imgCount"></span>
+      </div>
+
+      <div class="preview" id="preview"></div>
+    </div>
+  </section>
+
+  <section class="disclaimer-card">
+    <h3>免责声明</h3>
+    <ul>
+      <li>本工具仅供<b>学习交流</b>使用，<b>严禁用于任何商业用途</b>。</li>
+      <li>未经原作者授权，<b>严禁转载、二次传播或用于公开发布</b>。</li>
+      <li>本工具仅供<b>学生职业发展协会内部使用</b>，不对外提供。</li>
+      <li>导出内容的一切<b>侵权、转载及由此产生的法律责任由使用者自行承担，与作者无关</b>。</li>
+    </ul>
+    <p class="contact">
+      联系方式：<a href="mailto:wgr12333@outlook.com">wgr12333@outlook.com</a>
+      <span class="sep">·</span>
+      GitHub：<a href="https://github.com/i11ustriouS" target="_blank" rel="noreferrer">github.com/i11ustriouS</a>
+    </p>
+  </section>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const urlInput = $('url');
+const btnParse = $('btnParse');
+const btnExport = $('btnExport');
+const btnCopy = $('btnCopy');
+const btnCover = $('btnCover');
+const statusBox = $('status');
+const statusText = $('statusText');
+const spinner = $('spinner');
+const result = $('result');
+
+let current = null;
+
+function setStatus(kind, text) {
+  statusBox.className = 'status show ' + kind;
+  statusText.textContent = text;
+  spinner.style.display = kind === 'busy' ? 'inline-block' : 'none';
+}
+
+function clearStatus() {
+  statusBox.className = 'status';
+  statusText.textContent = '';
+}
+
+function setBusy(busy) {
+  btnParse.disabled = busy;
+  btnExport.disabled = busy;
+  btnParse.textContent = busy ? '处理中…' : '解析';
+}
+
+function badge(text) {
+  const el = document.createElement('span');
+  el.className = 'badge';
+  el.textContent = text;
+  el.title = text;
+  return el;
+}
+
+async function postJson(url, payload) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const type = res.headers.get('content-type') || '';
+  if (type.includes('application/json')) {
+    const data = await res.json();
+    if (!res.ok || data.ok === false) throw new Error(data.error || '处理失败');
+    return data;
+  }
+  if (!res.ok) throw new Error('请求失败（HTTP ' + res.status + '）');
+  return res;
+}
+
+async function parse() {
+  const url = urlInput.value.trim();
+  if (!url) {
+    setStatus('error', '请先粘贴公众号文章链接');
+    urlInput.focus();
+    return;
+  }
+
+  setBusy(true);
+  setStatus('busy', '正在打开文章…');
+  result.classList.remove('show');
+
+  try {
+    const data = await postJson('/api/preview', { url });
+    current = data;
+
+    $('title').textContent = data.title || '未命名文章';
+    $('preview').innerHTML = data.contentHtml || '';
+
+    const badges = $('badges');
+    badges.innerHTML = '';
+    if (data.accountName) badges.appendChild(badge('公众号：' + data.accountName));
+    if (data.author) badges.appendChild(badge('作者：' + data.author));
+    if (data.publishedAt) badges.appendChild(badge('发布：' + data.publishedAt.slice(0, 10)));
+
+    const coverBox = $('coverBox');
+    coverBox.innerHTML = '';
+    if (data.cover) {
+      const img = document.createElement('img');
+      img.src = data.cover;
+      img.alt = '封面';
+      img.referrerPolicy = 'no-referrer';
+      img.onerror = () => { coverBox.textContent = '封面加载失败'; };
+      coverBox.appendChild(img);
+      coverBox.classList.add('clickable');
+      coverBox.title = '点击下载封面图';
+    } else {
+      coverBox.textContent = '无封面';
+      coverBox.classList.remove('clickable');
+      coverBox.title = '';
+    }
+
+    // 没有封面时把按钮置灰，避免点了才报错。
+    btnCover.disabled = !data.cover;
+
+    $('imgCount').textContent = '共 ' + (data.imageCount || 0) + ' 张配图';
+    if (data.isAdmin) $('btnAdmin').style.display = 'inline';
+    result.classList.add('show');
+    setStatus('ok', '解析成功，可以导出了');
+  } catch (error) {
+    setStatus('error', error.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function exportZip() {
+  if (!current) return;
+  setBusy(true);
+  setStatus('busy', '正在下载图片并打包，请稍候…');
+  try {
+    const res = await fetch('/api/export', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: current.url }),
+    });
+
+    if (!res.ok) {
+      let message = '导出失败（HTTP ' + res.status + '）';
+      try {
+        const data = await res.json();
+        if (data && data.error) message = data.error;
+      } catch {}
+      throw new Error(message);
+    }
+
+    const blob = await res.blob();
+    const disposition = res.headers.get('content-disposition') || '';
+    const match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+    const fileName = match ? decodeURIComponent(match[1]) : 'wechat-export.zip';
+
+    const a = document.createElement('a');
+    const objectUrl = URL.createObjectURL(blob);
+    a.href = objectUrl;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 2000);
+
+    setStatus('ok', '已导出：' + fileName);
+  } catch (error) {
+    setStatus('error', error.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function copyRichText() {
+  if (!current) return;
+  setBusy(true);
+  setStatus('busy', '正在准备可粘贴的正文（图片会先下载）…');
+  try {
+    // 必须重新取一份「能粘贴的」HTML：预览区的图片走的是本机代理地址，
+    // 微信编辑器抓不到那种地址，粘过去就会提示插入失败。
+    const data = await postJson('/api/copy', { url: current.url });
+    const html = data.html;
+
+    if (navigator.clipboard && window.ClipboardItem) {
+      const text = stripToText(html);
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob([text], { type: 'text/plain' }),
+        }),
+      ]);
+    } else {
+      copyViaSelection(html);
+    }
+
+    const hint = data.failed && data.failed.length
+      ? `正文已复制（${data.failed.length} 张图未能下载，粘贴后需手动补图）`
+      : '正文已复制到剪贴板，可直接粘贴进公众号编辑器';
+    setStatus('ok', hint);
+  } catch (error) {
+    setStatus('error', error.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+function stripToText(html) {
+  const holder = document.createElement('div');
+  holder.innerHTML = html;
+  return holder.innerText || holder.textContent || '';
+}
+
+function copyViaSelection(html) {
+  // 老浏览器没有 ClipboardItem：借助一个临时容器做选区复制。
+  const holder = document.createElement('div');
+  holder.innerHTML = html;
+  holder.style.position = 'fixed';
+  holder.style.left = '-9999px';
+  holder.style.top = '0';
+  document.body.appendChild(holder);
+  const range = document.createRange();
+  range.selectNodeContents(holder);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  const ok = document.execCommand('copy');
+  sel.removeAllRanges();
+  holder.remove();
+  if (!ok) throw new Error('浏览器拒绝了复制，请改用下方的 ZIP 导出');
+}
+
+async function downloadCover() {
+  if (!current) return;
+  setBusy(true);
+  setStatus('busy', '正在下载封面图…');
+  try {
+    const res = await fetch('/api/cover', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: current.url }),
+    });
+
+    if (!res.ok) {
+      let message = '封面下载失败（HTTP ' + res.status + '）';
+      try {
+        const data = await res.json();
+        if (data && data.error) message = data.error;
+      } catch {}
+      throw new Error(message);
+    }
+
+    const blob = await res.blob();
+    const disposition = res.headers.get('content-disposition') || '';
+    const match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+    const fileName = match ? decodeURIComponent(match[1]) : 'cover.jpg';
+
+    const a = document.createElement('a');
+    const objectUrl = URL.createObjectURL(blob);
+    a.href = objectUrl;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 2000);
+
+    setStatus('ok', '封面已下载：' + fileName);
+  } catch (error) {
+    setStatus('error', error.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+btnParse.addEventListener('click', parse);
+btnExport.addEventListener('click', exportZip);
+btnCopy.addEventListener('click', copyRichText);
+btnCover.addEventListener('click', downloadCover);
+$('coverBox').addEventListener('click', () => {
+  if (current && btnCover && !btnCover.disabled) downloadCover();
+});
+
+$('btnLogout').addEventListener('click', async (e) => {
+  e.preventDefault();
+  try {
+    await fetch('/api/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  } catch {}
+  location.href = '/login';
+});
+urlInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') parse();
+});
+urlInput.addEventListener('input', () => {
+  if (!urlInput.value.trim()) clearStatus();
+});
+urlInput.focus();
+</script>
+</body>
+</html>

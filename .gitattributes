@@ -1,0 +1,9 @@
+# 容器里必须是 LF，否则 shell 会报 \r 错误
+Dockerfile text eol=lf
+*.sh text eol=lf
+
+# Windows 批处理必须是 CRLF，否则 cmd 解析异常
+*.bat text eol=crlf
+
+# 其余按仓库默认
+* text=auto

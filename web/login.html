@@ -71,6 +71,10 @@
   .msg.ok { background: #f0fbef; color: var(--brand-dark); }
 
   .tip { margin-top: 18px; font-size: 12px; color: #b4b9c2; text-align: center; line-height: 1.7; }
+  .tip a { color: #86909c; text-decoration: none; }
+  .tip a:hover { color: #576b95; text-decoration: underline; }
+  .tip-fine { margin-top: 6px; font-size: 11.5px; }
+  .tip .sep { margin: 0 6px; color: #c9cdd4; }
 </style>
 </head>
 <body>
@@ -85,7 +89,12 @@
 
   <div id="msg" class="msg"></div>
 
-  <p class="tip" id="tipText"></p>
+  <p class="tip">仅供学生职业发展协会内部学习交流使用，严禁商用。</p>
+  <p class="tip tip-fine">
+    部署服务由 <a href="https://render.com" target="_blank" rel="noreferrer">Render</a> 提供
+    <span class="sep">·</span>
+    <a href="https://github.com/i11ustriouS" target="_blank" rel="noreferrer">github.com/i11ustriouS</a>
+  </p>
 </div>
 
 <script>

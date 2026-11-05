@@ -143,9 +143,32 @@ function sign(payload) {
     .digest('base64url');
 }
 
+/**
+ * 本进程实例的一次性标识。
+ *
+ * 会话 token 里带上它，意味着「服务一重启，所有旧会话立即作废」。
+ * 免费实例休眠后会被重新拉起，此时必须重新输密码——否则浏览器里
+ * 那个还没过期的 cookie 会让人直接以管理员身份打开后台。
+ */
+const BOOT_ID = crypto.randomBytes(12).toString('hex');
+
+/**
+ * 当前密码的指纹。
+ *
+ * 密码由部署平台的环境变量决定，改了变量重新部署后，旧 token 必须失效，
+ * 否则改完密码等于没改。
+ */
+function passwordFingerprint() {
+  return crypto
+    .createHash('sha256')
+    .update(`${BOOT_ID}:${state.accessHash}:${state.adminHash}`)
+    .digest('base64url')
+    .slice(0, 22);
+}
+
 function createToken(kind, ttl) {
   const payload = Buffer.from(
-    JSON.stringify({ k: kind, exp: Date.now() + ttl * 1000 }),
+    JSON.stringify({ k: kind, exp: Date.now() + ttl * 1000, b: BOOT_ID, p: passwordFingerprint() }),
     'utf8',
   ).toString('base64url');
   return `${payload}.${sign(payload)}`;
@@ -162,6 +185,9 @@ function readToken(token, kind) {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     if (data.k !== kind) return false;
     if (typeof data.exp !== 'number' || data.exp < Date.now()) return false;
+    // 进程重启过，或者密码变过 —— 旧会话一律不再认。
+    if (data.b !== BOOT_ID) return false;
+    if (data.p !== passwordFingerprint()) return false;
     return true;
   } catch {
     return false;

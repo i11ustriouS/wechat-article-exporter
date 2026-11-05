@@ -119,6 +119,21 @@
   }
   .site-foot a { color: #576b95; text-decoration: none; }
   .site-foot a:hover { text-decoration: underline; }
+
+  .kv { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 12px; }
+  .kv th {
+    text-align: left; padding: 9px 0; width: 110px;
+    color: var(--ink-3); font-weight: 500; white-space: nowrap;
+  }
+  .kv td { padding: 9px 0; color: var(--ink-2); }
+  .kv code {
+    background: #f2f3f5; padding: 2px 7px; border-radius: 5px;
+    font-size: 12.5px; color: #c25f00; font-family: ui-monospace, Consolas, monospace;
+  }
+  .hint-line {
+    margin: 0; padding-top: 12px; border-top: 1px dashed var(--line);
+    color: var(--ink-3); font-size: 12.5px; line-height: 1.8;
+  }
 </style>
 </head>
 <body>
@@ -145,34 +160,24 @@
   </div>
 
   <section class="panel">
-    <h2>访问密码</h2>
-    <p class="desc">他人打开工具时需要输入这个密码；修改后立即生效，已登录的会话不受影响。</p>
-    <div class="field">
-      <label>新密码（至少 6 位）</label>
-      <div class="row">
-        <input id="pwAccess" type="password" autocomplete="off" placeholder="输入新的访问密码" />
-        <button class="btn-go" data-kind="access">保存</button>
-      </div>
-    </div>
-  </section>
-
-  <section class="panel">
-    <h2>管理员密码</h2>
+    <h2>密码管理</h2>
     <p class="desc">
-      进入本后台需要的密码。修改前需要先验证当前管理员密码，防止他人趁你离开电脑时把管理员口令改掉。
+      本工具不提供在线改密码。两个密码由部署平台的环境变量决定，改完变量重新部署即可生效。
     </p>
-    <div class="field">
-      <label>当前管理员密码（必填）</label>
-      <input id="pwAdminCurrent" type="password" autocomplete="off" placeholder="先输入当前的管理员密码" />
-    </div>
-    <div class="field">
-      <label>新管理员密码（至少 6 位）</label>
-      <div class="row">
-        <input id="pwAdmin" type="password" autocomplete="off" placeholder="输入新的管理员密码" />
-        <button class="btn-go" data-kind="admin">保存</button>
-      </div>
-    </div>
-    <div id="pwMsg" class="msg"></div>
+    <table class="kv">
+      <tr>
+        <th>访问密码</th>
+        <td>Render 环境变量 <code>ACCESS_PASSWORD</code></td>
+      </tr>
+      <tr>
+        <th>管理员密码</th>
+        <td>Render 环境变量 <code>ADMIN_PASSWORD</code></td>
+      </tr>
+    </table>
+    <p class="hint-line">
+      修改位置：Render 控制台 → 本服务 → Environment → 编辑对应变量 → Save（会自动重新部署）。
+      密码变更后，所有已登录会话立即失效，需要重新登录。
+    </p>
   </section>
 
   <section class="panel">
@@ -185,6 +190,8 @@
       </select>
       <span class="grow"></span>
       <span class="count" id="logCount"></span>
+      <button id="btnDownload" class="btn-plain">下载 CSV</button>
+      <button id="btnDownloadJson" class="btn-plain">下载 JSON</button>
       <button id="btnClear" class="btn-danger">清空记录</button>
     </div>
 
@@ -313,57 +320,55 @@ function escapeHtml(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-function showPwMsg(kind, text) {
-  const el = $('pwMsg');
-  el.className = 'msg show ' + kind;
-  el.textContent = text;
-}
+async function downloadLogs(format) {
+  const btn = format === 'json' ? $('btnDownloadJson') : $('btnDownload');
+  const action = $('filterAction').value;
+  const qs = new URLSearchParams({ format });
+  if (action) qs.set('action', action);
 
-document.querySelectorAll('button[data-kind]').forEach((btn) => {
-  btn.addEventListener('click', async () => {
-    const kind = btn.dataset.kind;
-    const input = kind === 'admin' ? $('pwAdmin') : $('pwAccess');
-    const password = input.value.trim();
-
-    if (password.length < 6) {
-      showPwMsg('error', '密码至少 6 位');
-      input.focus();
+  btn.disabled = true;
+  const oldText = btn.textContent;
+  btn.textContent = '准备中…';
+  try {
+    const res = await fetch('/api/admin/logs/download?' + qs.toString(), {
+      credentials: 'same-origin',
+    });
+    if (res.status === 401) {
+      location.href = '/login';
       return;
     }
-
-    // 改管理员密码必须先验证当前密码，前端只做一次友好提示，真正校验在服务端。
-    const payload = { kind, password };
-    if (kind === 'admin') {
-      const current = $('pwAdminCurrent').value.trim();
-      if (!current) {
-        showPwMsg('error', '请先输入当前管理员密码');
-        $('pwAdminCurrent').focus();
-        return;
-      }
-      payload.currentPassword = current;
+    if (!res.ok) {
+      let message = '下载失败（HTTP ' + res.status + '）';
+      try {
+        const data = await res.json();
+        if (data && data.error) message = data.error;
+      } catch {}
+      throw new Error(message);
     }
 
-    btn.disabled = true;
-    try {
-      await api('/api/admin/password', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      input.value = '';
-      if (kind === 'admin') {
-        $('pwAdminCurrent').value = '';
-        showPwMsg('ok', '管理员密码已更新，下次登录请使用新密码');
-      } else {
-        showPwMsg('ok', '访问密码已更新');
-      }
-      loadLogs();
-    } catch (e) {
-      showPwMsg('error', e.message);
-    } finally {
-      btn.disabled = false;
-    }
-  });
-});
+    const blob = await res.blob();
+    const disposition = res.headers.get('content-disposition') || '';
+    const m = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+    const fileName = m ? decodeURIComponent(m[1]) : `logs.${format === 'json' ? 'json' : 'csv'}`;
+
+    const a = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  } catch (e) {
+    alert(e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = oldText;
+  }
+}
+
+$('btnDownload').addEventListener('click', () => downloadLogs('csv'));
+$('btnDownloadJson').addEventListener('click', () => downloadLogs('json'));
 
 $('btnClear').addEventListener('click', async () => {
   if (!confirm('确定清空全部解析记录？此操作不可撤销。')) return;

@@ -356,52 +356,57 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
-      if (req.method === 'POST' && route === '/api/admin/password') {
-        const body = await readJsonBody(req);
-        const kind = body.kind === 'admin' ? 'admin' : 'access';
-        const password = String(body.password || '');
-        const currentPassword = String(body.currentPassword || '');
+      if (req.method === 'GET' && route === '/api/admin/logs/download') {
+        const format = reqUrl.searchParams.get('format') === 'json' ? 'json' : 'csv';
+        const action = reqUrl.searchParams.get('action') || '';
+        const all = store.listLogs({ limit: 100000, offset: 0, action });
 
-        // 改管理员密码属于高危操作：必须再次输入当前管理员密码确认，
-        // 防止有人趁管理员离开电脑时直接改掉管理员口令、把真管理员踢出去。
-        if (kind === 'admin' && !store.checkAdmin(currentPassword)) {
-          store.addLog({
-            action: '改密码被拒',
-            url: '',
-            title: '管理员密码',
-            ip,
-            ok: false,
-            detail: currentPassword ? '当前管理员密码错误' : '未提供当前密码',
-          });
-          sendJson(res, 401, {
-            ok: false,
-            error: currentPassword ? '当前管理员密码不正确' : '修改管理员密码需要先输入当前管理员密码',
-          });
-          return;
-        }
+        const stamp = new Date().toISOString().slice(0, 10);
+        const base = `解析记录-${stamp}${action ? '-' + action : ''}`;
 
-        if (password.length < 6) {
-          sendJson(res, 400, { ok: false, error: '密码至少 6 位' });
-          return;
-        }
-        if (password.length > 128) {
-          sendJson(res, 400, { ok: false, error: '密码过长' });
-          return;
-        }
-        if (password === currentPassword) {
-          sendJson(res, 400, { ok: false, error: '新密码不能与当前密码相同' });
-          return;
+        let payload;
+        let mime;
+        let ext;
+        if (format === 'json') {
+          payload = Buffer.from(
+            JSON.stringify(
+              {
+                导出时间: new Date().toISOString(),
+                记录总数: all.total,
+                筛选: action || '全部',
+                记录: all.items,
+              },
+              null,
+              2,
+            ),
+            'utf8',
+          );
+          mime = 'application/json; charset=utf-8';
+          ext = 'json';
+        } else {
+          payload = Buffer.from(buildLogsCsv(all.items), 'utf8');
+          mime = 'text/csv; charset=utf-8';
+          ext = 'csv';
         }
 
-        store.updatePassword(kind, password);
+        // CSV 里带 BOM 能让 Excel 正确识别 UTF-8 中文，否则会乱码。
+        const body = format === 'csv' ? Buffer.concat([Buffer.from('\ufeff', 'utf8'), payload]) : payload;
+
         store.addLog({
-          action: '改密码',
+          action: '下载记录',
           url: '',
-          title: kind === 'admin' ? '管理员密码' : '访问密码',
+          title: format === 'json' ? 'JSON' : 'CSV',
           ip,
-          detail: '由管理员在后台修改',
+          detail: `${all.total} 条`,
         });
-        sendJson(res, 200, { ok: true });
+
+        res.writeHead(200, {
+          'content-type': mime,
+          'content-length': body.length,
+          'content-disposition': `attachment; filename="logs-${stamp}.${ext}"; filename*=UTF-8''${encodeURIComponent(`${base}.${ext}`)}`,
+          'cache-control': 'no-store',
+        });
+        res.end(body);
         return;
       }
 
@@ -712,6 +717,27 @@ const server = http.createServer(async (req, res) => {
     else res.end();
   }
 });
+
+/** 把日志转成 CSV；字段按 RFC4180 转义，避免逗号/引号/换行破坏结构。 */
+function buildLogsCsv(items) {
+  const esc = (v) => {
+    const s = String(v ?? '');
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const header = ['时间', '操作', '标题', '链接', 'IP', '明细', '结果'];
+  const rows = items.map((it) =>
+    [
+      it.time,
+      it.action,
+      it.title,
+      it.url,
+      it.ip,
+      it.detail,
+      it.ok === false ? '失败' : '成功',
+    ].map(esc).join(','),
+  );
+  return [header.join(','), ...rows].join('\r\n');
+}
 
 function buildMarkdownFile(article, bodyText, url) {
   const lines = [`# ${article.title}`, ''];

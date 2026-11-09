@@ -210,6 +210,96 @@ function metaContent(html, property) {
   return undefined;
 }
 
+/**
+ * 把一个封面地址展开成「可能的更高分辨率版本」。
+ *
+ * 微信图床（mmbiz.qpic.cn）把尺寸写在路径末段：`…/640?wx_fmt=jpeg` 是 640 宽，
+ * `…/0?wx_fmt=jpeg` 才是原图。og:image 这类字段经常给的是压缩版，所以这里
+ * 额外生成一个把尺寸换成 0 的变体，让下载端可以拿到大图。
+ */
+export function coverUrlVariants(raw) {
+  const out = [];
+  const push = (u) => {
+    if (u && !out.includes(u)) out.push(u);
+  };
+
+  let url = String(raw || '').trim();
+  if (!url || url.startsWith('data:')) return out;
+
+  // 去掉懒加载标记，带着它有时会拿到占位图。
+  url = url.replace(/([?&])wx_lazy=1(?=&|$)/g, '$1').replace(/[?&]$/, '');
+  push(url);
+
+  const m = url.match(/^(https?:\/\/mmbiz\.qpic\.cn\/[^?#]*?\/)(\d{1,4})(\?[^#]*)?$/i);
+  if (m) {
+    push(`${m[1]}0${m[3] || ''}`);
+  }
+
+  return out;
+}
+
+/**
+ * 读取图片的像素宽高，用于在多张候选里挑最大的那张。
+ * 支持 PNG / JPEG / GIF / WebP；识别不了就返回 null。
+ */
+export function imageDimensions(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 10) return null;
+
+  // PNG: IHDR 紧跟在 8 字节签名后
+  if (buf.length >= 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+    return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+  }
+
+  // GIF: 6 字节头之后是小端宽高
+  if (buf.length >= 10 && buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) {
+    return { width: buf.readUInt16LE(6), height: buf.readUInt16LE(8) };
+  }
+
+  // WebP
+  if (
+    buf.length >= 30 &&
+    buf.toString('ascii', 0, 4) === 'RIFF' &&
+    buf.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    const kind = buf.toString('ascii', 12, 16);
+    if (kind === 'VP8X') {
+      return {
+        width: 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16)),
+        height: 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16)),
+      };
+    }
+    if (kind === 'VP8 ') {
+      return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff };
+    }
+    if (kind === 'VP8L' && buf.length >= 25) {
+      const b = buf.readUInt32LE(21);
+      return { width: (b & 0x3fff) + 1, height: ((b >> 14) & 0x3fff) + 1 };
+    }
+    return null;
+  }
+
+  // JPEG: 扫描 SOFn 段
+  if (buf[0] === 0xff && buf[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < buf.length) {
+      if (buf[i] !== 0xff) {
+        i += 1;
+        continue;
+      }
+      const marker = buf[i + 1];
+      // SOF0–SOF15，跳过 DHT(C4)/JPG(C8)/DAC(CC)
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+        return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
+      }
+      const len = buf.readUInt16BE(i + 2);
+      if (len < 2) break;
+      i += 2 + len;
+    }
+  }
+
+  return null;
+}
+
 export function looksLikeBlockPage(html) {
   return (
     /环境异常|完成验证|去验证|该内容已被发布者删除|此内容因违规无法查看|参数错误|链接已过期|访问过于频繁/.test(
@@ -282,18 +372,28 @@ export function parseArticle(html) {
     if (nick) accountName = decodeEntities(nick[1].replace(/<[^>]*>/g, '')).trim();
   }
 
-  // Cover image candidates, best first.
+  // 封面候选。
+  //
+  // 微信页面里能拿到封面的地方有好几处，而且分辨率不一样：
+  //   msg_cdn_url / cdn_url_235_1 / cdn_url_1_1  —— 通常是原图或接近原图
+  //   og:image / twitter:image                   —— 多半是压缩过的分享缩略图
+  // 所以这里按「原图优先」排序，并且对 mmbiz 图床额外生成一个原图尺寸变体
+  // （路径末段的数字是宽度，0 表示原始尺寸）。
   const covers = [];
-  const pushCover = (v) => {
-    if (!v) return;
-    const url = String(v).trim();
-    if (!url || url.startsWith('data:')) return;
-    if (!covers.includes(url)) covers.push(url);
+  const pushCover = (raw) => {
+    if (!raw) return;
+    for (const url of coverUrlVariants(raw)) {
+      if (!covers.includes(url)) covers.push(url);
+    }
   };
+
+  pushCover(html.match(/\bmsg_cdn_url\s*=\s*["']([^"']+)["']/)?.[1]);
+  pushCover(html.match(/\bcdn_url_235_1\s*=\s*["']([^"']+)["']/)?.[1]);
+  pushCover(html.match(/\bcdn_url_1_1\s*=\s*["']([^"']+)["']/)?.[1]);
+  pushCover(html.match(/\bcdn_url_3_4\s*=\s*["']([^"']+)["']/)?.[1]);
+  pushCover(html.match(/id\s*=\s*["']js_cover["'][^>]+(?:src|data-src)\s*=\s*["']([^"']+)["']/)?.[1]);
   pushCover(metaContent(html, 'og:image'));
   pushCover(metaContent(html, 'twitter:image'));
-  pushCover(html.match(/\bmsg_cdn_url\s*=\s*["']([^"']+)["']/)?.[1]);
-  pushCover(html.match(/id\s*=\s*["']js_cover["'][^>]+src\s*=\s*["']([^"']+)["']/)?.[1]);
 
   const contentMatch =
     html.match(/<div[^>]*id\s*=\s*["']js_content["'][^>]*>([\s\S]*?)<\/div>\s*<\/div>/i) ||
@@ -304,6 +404,15 @@ export function parseArticle(html) {
       '没有在页面里找到正文（可能不是图文消息，或页面结构有变化）',
       'NO_CONTENT',
     );
+  }
+
+  // 有些文章的封面只出现在正文第一张图里，兜底取它。
+  if (covers.length === 0) {
+    const firstImg = contentMatch[1].match(/<img\b[^>]*>/i)?.[0] || '';
+    const src =
+      firstImg.match(/data-src\s*=\s*["']([^"']+)["']/i)?.[1] ||
+      firstImg.match(/src\s*=\s*["']([^"']+)["']/i)?.[1];
+    if (src) pushCover(src);
   }
 
   return {

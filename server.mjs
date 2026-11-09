@@ -6,7 +6,14 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { buildZip } from './zip.mjs';
-import { fetchText, requestBuffer, normaliseUrl, parseArticle, FetchError } from './wechat.mjs';
+import {
+  fetchText,
+  requestBuffer,
+  normaliseUrl,
+  parseArticle,
+  imageDimensions,
+  FetchError,
+} from './wechat.mjs';
 import {
   collectImages,
   rewriteContent,
@@ -164,9 +171,10 @@ async function loadArticle(rawUrl, { withImages = true } = {}) {
   }
 
   const imageUrls = collectImages(article.contentHtml, url);
+  // 封面候选多取几个：不同字段分辨率不同，取回来按实际像素面积挑最大的。
   const tasks = [
     ...imageUrls.map((u) => ({ kind: 'body', url: u })),
-    ...article.covers.slice(0, 3).map((u) => ({ kind: 'cover', url: u })),
+    ...article.covers.slice(0, 6).map((u) => ({ kind: 'cover', url: u })),
   ];
 
   const fetched = await mapLimit(tasks, CONCURRENCY, async (task) => {
@@ -175,19 +183,30 @@ async function loadArticle(rawUrl, { withImages = true } = {}) {
         referer: 'https://mp.weixin.qq.com/',
         timeoutMs: 20000,
       });
-      return { ...task, buffer, ok: true };
+      return { ...task, buffer, ok: true, size: imageDimensions(buffer) };
     } catch (error) {
       return { ...task, ok: false, error: error.message };
     }
   });
 
+  const coverOk = fetched
+    .filter((d) => d.ok && d.kind === 'cover')
+    .sort((a, b) => imageArea(b) - imageArea(a));
+
   return {
     url,
     article,
     bodyOk: fetched.filter((d) => d.ok && d.kind === 'body'),
-    coverOk: fetched.filter((d) => d.ok && d.kind === 'cover'),
+    coverOk,
     failed: fetched.filter((d) => !d.ok),
   };
+}
+
+/** 像素面积；读不出尺寸就按字节数粗估，保证排序不会崩。 */
+function imageArea(item) {
+  const size = item.size;
+  if (size && size.width && size.height) return size.width * size.height;
+  return (item.buffer?.length || 0) * 10;
 }
 
 function coverExtension(url) {
@@ -469,42 +488,53 @@ const server = http.createServer(async (req, res) => {
         throw new FetchError('这篇文章没有找到封面图', 'NO_COVER');
       }
 
-      let lastError = null;
-      for (const candidate of article.covers.slice(0, 3)) {
+      // 把候选（含原图尺寸变体）都下下来，按实际像素面积取最大的一张。
+      // 微信不同字段给的分辨率不一样，直接取第一个经常拿到压缩版。
+      const candidates = article.covers.slice(0, 6);
+      const results = await mapLimit(candidates, 3, async (candidate) => {
         try {
           const buffer = await requestBuffer(candidate, {
             referer: 'https://mp.weixin.qq.com/',
             timeoutMs: 20000,
           });
-          const ext = coverExtension(candidate);
-          const name = `${safeFileName(article.title, '封面图')}-封面${ext}`;
-
-          store.addLog({
-            action: '下载封面',
-            url,
-            title: article.title,
-            ip,
-            ok: true,
-            detail: ext,
-          });
-
-          res.writeHead(200, {
-            'content-type': mimeForExt(ext),
-            'content-length': buffer.length,
-            'content-disposition': `attachment; filename="cover${ext}"; filename*=UTF-8''${encodeURIComponent(name)}`,
-            'cache-control': 'no-store',
-          });
-          res.end(buffer);
-          return;
+          return { candidate, buffer, ok: true, size: imageDimensions(buffer) };
         } catch (error) {
-          lastError = error;
+          return { candidate, ok: false, error: error.message };
         }
+      });
+
+      const okList = results
+        .filter((r) => r.ok)
+        .sort((a, b) => imageArea(b) - imageArea(a));
+
+      if (!okList.length) {
+        const firstError = results.find((r) => !r.ok)?.error;
+        throw new FetchError(`封面图下载失败：${firstError?.message || '未知原因'}`, 'COVER_FAILED');
       }
 
-      throw new FetchError(
-        `封面图下载失败：${lastError?.message || '未知原因'}`,
-        'COVER_FAILED',
-      );
+      const best = okList[0];
+      const ext = coverExtension(best.candidate);
+      const name = `${safeFileName(article.title, '封面图')}-封面${ext}`;
+      const dims = best.size ? `${best.size.width}x${best.size.height}` : '尺寸未知';
+
+      store.addLog({
+        action: '下载封面',
+        url,
+        title: article.title,
+        ip,
+        ok: true,
+        detail: `${ext} · ${dims} · ${Math.round(best.buffer.length / 1024)}KB`,
+      });
+
+      res.writeHead(200, {
+        'content-type': mimeForExt(ext),
+        'content-length': best.buffer.length,
+        'content-disposition': `attachment; filename="cover${ext}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+        'cache-control': 'no-store',
+        'x-cover-size': `${best.size?.width || 0}x${best.size?.height || 0}`,
+      });
+      res.end(best.buffer);
+      return;
     }
 
     if (req.method === 'POST' && route === '/api/preview') {

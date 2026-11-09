@@ -44,6 +44,7 @@ article.md          Markdown 版，方便二次编辑
 meta.json           标题、公众号、作者、发布时间、原链接、下载失败的图片清单
 images/             正文全部配图（image-01、image-02……按正文顺序编号）
 cover.jpg/png       封面图
+                    自动选择分辨率最高的那张（原图尺寸，而非压缩缩略图）
 说明.txt            导出包自带的说明
 
 常见情况
